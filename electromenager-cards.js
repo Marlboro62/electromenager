@@ -20,7 +20,7 @@
  */
 
 (() => {
-const CARD_VERSION = "0.3.0-beta.2";
+const CARD_VERSION = "0.3.0-beta.3";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -1295,6 +1295,25 @@ function whSessions(points, threshold, now, gap = 30 * 60000, minLen = 5 * 60000
   if (cur) { cur.on += now - cur.onFrom; cur.end = now; cur.live = true; out.push(cur); }
   return out.filter((x) => x.end - x.start >= minLen || x.live);
 }
+/** Relevés d'énergie sans les vieilles valeurs : au redémarrage de Home Assistant, le capteur reprend un instant un
+ *  ancien relevé avant de revenir au bon, et la remontée serait comptée une deuxième fois. Un relevé plus bas que le
+ *  précédent est ignoré si le compteur retrouve sa valeur en moins de 2 h ; une vraie remise à zéro est gardée. */
+function cleanEnergy(points) {
+  const pts = points.filter((p) => !WH_BAD.has(String(p.s).toLowerCase()) && Number.isFinite(Number(p.s)));
+  const out = [];
+  let top = null;
+  for (let i = 0; i < pts.length; i++) {
+    const v = Number(pts[i].s);
+    if (top !== null && v < top) {
+      let back = false;
+      for (let j = i + 1; j < pts.length && pts[j].t - pts[i].t < 2 * 3600000; j++) if (Number(pts[j].s) >= top) { back = true; break; }
+      if (back) continue;
+    }
+    top = v;
+    out.push(pts[i]);
+  }
+  return out;
+}
 /** Valeur d'un compteur à une date (dernier relevé valable avant). */
 const atTime = (points, t) => {
   let v = null;
@@ -1436,8 +1455,8 @@ class ChauffeEauCard extends HTMLElement {
 
   /** Séances (au-dessus du seuil) avec leur énergie et leur coût : chaque relevé d'énergie compté au prix HC ou HP
    *  de son heure et de la couleur Tempo de son jour. gap : coupure recousue ; minLen : durée minimale. */
-  _costed(E, P, EN, TP, tempoToday, now, gap, minLen) {
-    const c = this._config, st = this._hass.states;
+  _costed(E, P, rawEN, TP, tempoToday, now, gap, minLen) {
+    const c = this._config, st = this._hass.states, EN = cleanEnergy(rawEN);
     // heures creuses : de hc_start à hc_end (passe minuit)
     const hcFrom = hmTo(c.hc_start, new Date(0)), hcTo = hmTo(c.hc_end, new Date(0));
     const mins = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
