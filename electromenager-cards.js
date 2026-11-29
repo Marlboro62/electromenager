@@ -12,12 +12,15 @@
  *   custom:electromenager-seche-linge-card   sèche-linge sur prise connectée : état (chauffe, rotation,
  *                                      terminé), courbe du cycle, dernier cycle, jours, coût Tempo
  *
+ *   custom:electromenager-lave-linge-card    machine à laver sur prise connectée : même carte que le
+ *                                      sèche-linge (chauffe de l'eau, lavage, terminé, cycles)
+ *
  * Toutes les intégrations d'aspirateur (entités vacuum) : Roborock, Dreame, Ecovacs, Xiaomi,
  * iRobot, Valetudo… Les entités de l'appareil sont trouvées automatiquement (voir le README).
  */
 
 (() => {
-const CARD_VERSION = "0.3.0-beta.1";
+const CARD_VERSION = "0.3.0-beta.2";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -1381,6 +1384,13 @@ class ChauffeEauCard extends HTMLElement {
     return null;
   }
 
+  /** Couleur du jour Tempo en cours (de 6 h à 6 h) : entre minuit et 6 h, c'est encore celle de la veille, alors que
+   *  le capteur du jour passe à la nouvelle couleur dès minuit. Lue dans l'historique à 13 h du jour Tempo. */
+  _tempoNow(TP, fallback) {
+    const d = new Date(Date.now() - 6 * 3600000);
+    return whColor(stateAt(TP, new Date(d.getFullYear(), d.getMonth(), d.getDate(), 13).getTime())) || fallback;
+  }
+
   /** Prochaine nuit de chauffe d'après le rythme (une nuit sur N), à partir de maintenant. */
   _next(now) {
     const c = this._config, n = Math.max(1, Number(c.cycle) || 1), off = Number(c.cycle_offset) || 0;
@@ -1459,7 +1469,8 @@ class ChauffeEauCard extends HTMLElement {
     });
   }
 
-  _body(c, h, E, st, sw, now, pw, heating, forced, swOn, swBad, tempoToday, TP, sessions, last, live, sinceH, autonomy, left, pct, late, next) {
+  _body(c, h, E, st, sw, now, pw, heating, forced, swOn, swBad, tempoCal, TP, sessions, last, live, sinceH, autonomy, left, pct, late, next) {
+    const tempoToday = this._tempoNow(TP, tempoCal);
     const sig = JSON.stringify([c, sw.state, st[E.power]?.state, st[E.energy]?.state, forced, tempoToday, this._fetched, Math.floor(now / 60000)]);
     if (sig === this._sig) return;
     this._sig = sig;
@@ -1620,11 +1631,19 @@ const DR_DEFAULTS = {
   theme: "v2",
 };
 
+/** Profil de chaque appareil : nom, icônes, reconnaissance de la prise, libellés des phases. */
+const DR_PROFILE = {
+  tag: "electromenager-seche-linge-card", name: "Sèche-linge", re: /seche|sechoir|dryer/,
+  icon: "mdi:tumble-dryer", iconOff: "mdi:tumble-dryer-off", heatLbl: "chauffe", runLbl: "rotation",
+  what: "la prise du sèche-linge",
+};
+
 /** Sèche-linge sur prise connectée : reprend l'historique, le coût Tempo et le style de la carte Chauffe-eau. */
 class SecheLingeCard extends ChauffeEauCard {
-  static getConfigElement() { return document.createElement("electromenager-seche-linge-card-editor"); }
+  static get PROFILE() { return DR_PROFILE; }
+  static getConfigElement() { return document.createElement(`${this.PROFILE.tag}-editor`); }
   static getStubConfig(hass) {
-    const sw = Object.keys(hass?.states || {}).find((e) => e.startsWith("switch.") && /seche|sechoir|dryer/.test(e));
+    const sw = Object.keys(hass?.states || {}).find((e) => e.startsWith("switch.") && this.PROFILE.re.test(e));
     return sw ? { switch: sw } : {};
   }
   static get DEFAULTS() { return DR_DEFAULTS; }
@@ -1633,7 +1652,7 @@ class SecheLingeCard extends ChauffeEauCard {
   /** Entités : celles de la configuration, sinon trouvées à partir de la prise (même appareil ou même nom). */
   _ents() {
     const c = this._config, h = this._hass, st = h?.states || {}, reg = h?.entities || {};
-    const sw = c.switch || Object.keys(st).find((e) => e.startsWith("switch.") && /seche|sechoir|dryer/.test(e)) || "";
+    const sw = c.switch || Object.keys(st).find((e) => e.startsWith("switch.") && this.constructor.PROFILE.re.test(e)) || "";
     const dev = reg[sw]?.device_id, base = sw.split(".")[1] || "\u0000";
     const mine = (e) => (dev && reg[e]?.device_id === dev) || e.split(".")[1]?.startsWith(base + "_");
     const find = (re, cls) => Object.keys(st).find((e) => e.startsWith("sensor.") && mine(e) && (re.test(e) || st[e].attributes?.device_class === cls));
@@ -1649,21 +1668,22 @@ class SecheLingeCard extends ChauffeEauCard {
     if (!this._config || !this.shadowRoot) return;
     const c = this._config, h = this._hass;
     if (!h) { this.shadowRoot.innerHTML = `${STYLE}<ha-card class="th-v2"><div class="empty"><span>Chargement…</span></div></ha-card>`; return; }
-    const E = this._ents(), st = h.states;
+    const E = this._ents(), st = h.states, PR = this.constructor.PROFILE;
     const sw = st[E.sw];
     if (!sw) {
-      this.shadowRoot.innerHTML = `${STYLE}<ha-card class="${themeClass(c.theme, h)}"><div class="empty"><b>Sèche-linge introuvable</b>
-        <span>Choisissez la prise du sèche-linge (switch) dans l'éditeur de la carte.</span></div></ha-card>`;
+      this.shadowRoot.innerHTML = `${STYLE}<ha-card class="${themeClass(c.theme, h)}"><div class="empty"><b>${esc(PR.name)} introuvable</b>
+        <span>Choisissez ${esc(PR.what)} (switch) dans l'éditeur de la carte.</span></div></ha-card>`;
       return;
     }
     const now = new Date();
     const pw = Number(st[E.power]?.state), running = Number.isFinite(pw) && pw > Number(c.threshold);
     const heatW = Number(c.heat) || 800, heating = running && pw > heatW;
     const swOn = sw.state === "on", swBad = WH_BAD.has(String(sw.state).toLowerCase());
-    const tempoToday = whColor(st[E.tempo]?.state);
+    const tempoCal = whColor(st[E.tempo]?.state);
     const hist = this._hist || {}, P = hist[E.power] || [], EN = hist[E.energy] || [], TP = hist[E.tempo] || [];
+    const tempoToday = this._tempoNow(TP, tempoCal);
     // pauses de fin de cycle (anti-froissage) : moins de 10 min, recousues ; un cycle dure au moins 3 min
-    const sessions = this._costed(E, P, EN, TP, tempoToday, now, 10 * 60000, 3 * 60000);
+    const sessions = this._costed(E, P, EN, TP, tempoCal, now, 10 * 60000, 3 * 60000);
     const live = running ? sessions.find((s) => s.live) : null;
     const last = [...sessions].reverse().find((s) => !s.live) || null;
     const doneH = last ? (now.getTime() - last.end) / 3600000 : null;
@@ -1679,10 +1699,10 @@ class SecheLingeCard extends ChauffeEauCard {
 
     // état
     const [sLbl, sIcon, sCls] = swBad ? ["Prise indisponible", "mdi:lan-disconnect", "warn"]
-      : running ? [heating ? "En marche · chauffe" : "En marche · rotation", "mdi:tumble-dryer", "print"]
+      : running ? [`En marche · ${heating ? PR.heatLbl : PR.runLbl}`, PR.icon, "print"]
         : !swOn ? ["Prise coupée", "mdi:power-plug-off", "warn"]
           : done ? [`Cycle terminé à ${hm(new Date(last.end))}`, "mdi:check-circle", "ok"]
-            : ["À l'arrêt", "mdi:tumble-dryer-off", "ok"];
+            : ["À l'arrêt", PR.iconOff, "ok"];
     const sSub = running ? `${fmt(pw)} W${live?.start ? ` · depuis ${hm(new Date(live.start))} (${dur((now - live.start) / 1000)})` : ""}${energy(live)}${money(live?.cost)}`
       : done ? `${dur((last.end - last.start) / 1000)}${energy(last)}${money(last.cost)} · il y a ${dur(doneH * 3600)}`
         : swOn && Number.isFinite(pw) ? `Veille ${fmt(pw, pw < 10 ? 1 : 0)} W` : "";
@@ -1765,10 +1785,10 @@ class SecheLingeCard extends ChauffeEauCard {
         <span>${armed ? "Cycle en cours : toucher encore pour couper" : swOn ? "Couper la prise" : "Allumer la prise"}</span></button>
     </div></div>`;
 
-    const title = c.title || "Sèche-linge";
+    const title = c.title || PR.name;
     this.shadowRoot.innerHTML = `${STYLE}${WH_STYLE}${DR_STYLE}<ha-card class="${themeClass(c.theme, h)}">
-      <header><div class="brand"><ha-icon class="pc-icon${running ? " dr-spin" : ""}" icon="mdi:tumble-dryer" style="color:${heating ? "var(--pc-hot)" : running ? "var(--med-blue)" : "var(--med-muted)"}"></ha-icon>
-        <div><div class="title">${esc(title)}</div><div class="sub">${tempoToday ? `${dot(tempoToday)} Tempo ${WH_TEMPO[tempoToday][0]}` : "Sèche-linge"}</div></div></div></header>
+      <header><div class="brand"><ha-icon class="pc-icon${running ? " dr-spin" : ""}" icon="${PR.icon}" style="color:${heating ? "var(--pc-hot)" : running ? "var(--med-blue)" : "var(--med-muted)"}"></ha-icon>
+        <div><div class="title">${esc(title)}</div><div class="sub">${tempoToday ? `${dot(tempoToday)} Tempo ${WH_TEMPO[tempoToday][0]}` : esc(PR.name)}</div></div></div></header>
       <div class="pc-sec"><div class="pc-state ${sCls}" data-entity="${esc(E.power || E.sw)}"><ha-icon icon="${sIcon}"></ha-icon><div><b>${esc(sLbl)}</b><span>${sSub}</span></div></div></div>
       ${curve}
       ${E.power ? `<div class="pc-sec"><div class="pc-ts">${tiles}</div></div>${chart}` : `<div class="pc-sec pc-tn">Indiquez le capteur de puissance (power) pour l'historique des cycles.</div>`}
@@ -1851,6 +1871,34 @@ const DR_LABELS = {
 };
 const SecheLingeCardEditor = makeEditor(DR_SCHEMA, DR_LABELS, DR_DEFAULTS);
 
+/* -------------------------------------------------------- machine à laver */
+
+const LL_DEFAULTS = {
+  ...DR_DEFAULTS,
+  threshold: 5,       // W : au-delà, la machine tourne (veille ≈ 1 W, pompe et électronique ≈ 15 à 30 W)
+  heat: 1000,         // W : au-delà, la résistance chauffe l'eau
+};
+const LL_PROFILE = {
+  tag: "electromenager-lave-linge-card", name: "Machine à laver", re: /lave_linge|machine_a_laver|machine_laver|washer|washing/,
+  icon: "mdi:washing-machine", iconOff: "mdi:washing-machine-off", heatLbl: "chauffe de l'eau", runLbl: "lavage",
+  what: "la prise de la machine à laver",
+};
+/** Machine à laver sur prise connectée : la carte du sèche-linge, avec ses propres seuils et libellés. */
+class LaveLingeCard extends SecheLingeCard {
+  static get PROFILE() { return LL_PROFILE; }
+  static get DEFAULTS() { return LL_DEFAULTS; }
+}
+const LL_LABELS = {
+  ...DR_LABELS,
+  title: "Titre (vide = Machine à laver)",
+  switch: "Prise de la machine à laver",
+  heat: "Seuil de chauffe de l'eau (résistance)",
+};
+const LaveLingeCardEditor = makeEditor(
+  DR_SCHEMA.map((x) => (x.type === "expandable" ? { ...x, schema: x.schema.map((g) => ({ ...g, schema: g.schema.map((f) =>
+    f.name === "threshold" ? { ...f, selector: { number: { ...f.selector.number, min: 1 } } } : f) })) } : x)),
+  LL_LABELS, LL_DEFAULTS);
+
 
 /* ---------------------------------------------------------- enregistrement */
 
@@ -1861,6 +1909,8 @@ if (typeof customElements !== "undefined") {
   if (!customElements.get("electromenager-chauffe-eau-card-editor")) customElements.define("electromenager-chauffe-eau-card-editor", ChauffeEauCardEditor);
   if (!customElements.get("electromenager-seche-linge-card")) customElements.define("electromenager-seche-linge-card", SecheLingeCard);
   if (!customElements.get("electromenager-seche-linge-card-editor")) customElements.define("electromenager-seche-linge-card-editor", SecheLingeCardEditor);
+  if (!customElements.get("electromenager-lave-linge-card")) customElements.define("electromenager-lave-linge-card", LaveLingeCard);
+  if (!customElements.get("electromenager-lave-linge-card-editor")) customElements.define("electromenager-lave-linge-card-editor", LaveLingeCardEditor);
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === "electromenager-chauffe-eau-card")) {
     window.customCards.push({
@@ -1875,6 +1925,14 @@ if (typeof customElements !== "undefined") {
       type: "electromenager-seche-linge-card",
       name: "Sèche-linge",
       description: "Sèche-linge sur prise connectée : en marche (chauffe ou rotation), cycle terminé, courbe du cycle, dernier cycle, cycles par jour, coût au prix Tempo.",
+      preview: true,
+    });
+  }
+  if (!window.customCards.some((c) => c.type === "electromenager-lave-linge-card")) {
+    window.customCards.push({
+      type: "electromenager-lave-linge-card",
+      name: "Machine à laver",
+      description: "Machine à laver sur prise connectée : en marche (chauffe de l'eau ou lavage), cycle terminé, courbe du cycle, dernier cycle, cycles par jour, coût au prix Tempo.",
       preview: true,
     });
   }

@@ -45,6 +45,7 @@ Cartes Lovelace pour suivre l'électroménager connecté dans Home Assistant. El
 | `custom:electromenager-robot-card` | **Aspirateur robot** : état, batterie, commandes, puissance d'aspiration, carte du logement, nettoyage par pièce, consommables et statistiques |
 | `custom:electromenager-chauffe-eau-card` | **Chauffe-eau** (cumulus sur relais) : état, eau chaude estimée, dernière et prochaine chauffe, nuits de chauffe, coût au prix Tempo, marche forcée |
 | `custom:electromenager-seche-linge-card` | **Sèche-linge** (prise connectée) : en marche (chauffe ou rotation), cycle terminé, courbe du cycle, dernier cycle, cycles par jour, coût au prix Tempo |
+| `custom:electromenager-lave-linge-card` | **Machine à laver** (prise connectée) : en marche (chauffe de l'eau ou lavage), cycle terminé, courbe du cycle, dernier cycle, cycles par jour, coût au prix Tempo |
 
 **Aucune dépendance** : pas de button-card ni de card-mod. Les robots sont **détectés automatiquement**, un par onglet, et chaque élément sans capteur est simplement masqué.
 
@@ -237,6 +238,7 @@ switch: switch.prise_seche_linge
 - **Dernier cycle** : date, durée, énergie et coût, couleur Tempo, part en heures pleines.
 - **7 derniers jours** : nombre de cycles, énergie, coût, moyenne par cycle.
 - **Cycles par jour** : énergie par jour, barres à la couleur Tempo.
+- **Couleur Tempo** de l'en-tête : celle du jour Tempo en cours, de 6 h à 6 h (entre minuit et 6 h, encore celle de la veille).
 - **Bouton** pour allumer ou couper la prise ; pendant un cycle, couper demande de toucher une deuxième fois.
 
 Les cycles sont lus dans l'**historique de la puissance** : au-dessus de 50 W, le sèche-linge tourne. Les pauses de moins de 10 minutes (anti-froissage en fin de cycle) ne coupent pas un cycle en deux. Le **coût** est calculé comme pour le chauffe-eau : chaque kWh au prix HC ou HP de son heure et de la couleur Tempo du jour, ou au prix fixe de l'option `price`.
@@ -259,6 +261,17 @@ La puissance et l'énergie sont trouvées sur le même appareil que la prise (ou
 | `show_curve` | Courbe du cycle | `true` |
 | `show_controls` | Bouton de la prise | `true` |
 | `theme` | `v2`, `auto` ou `ha` | `v2` |
+
+## Carte Machine à laver — `custom:electromenager-lave-linge-card`
+
+La même carte que le sèche-linge, pour une machine à laver branchée sur une prise connectée : **chauffe de l'eau** (résistance) ou **lavage**, cycle terminé, courbe du cycle, dernier cycle, 7 derniers jours, cycles par jour, coût au prix Tempo, bouton de la prise.
+
+```yaml
+type: custom:electromenager-lave-linge-card
+switch: switch.prise_machine_a_laver
+```
+
+Mêmes options que la carte Sèche-linge, avec d'autres valeurs par défaut : `threshold` **5 W** (une machine en veille consomme environ 1 W, et seulement 15 à 30 W pendant les phases de trempage ou de vidange) et `heat` **1 000 W**. La prise est trouvée par son nom (lave-linge, machine à laver, washer).
 
 ## Support
 
