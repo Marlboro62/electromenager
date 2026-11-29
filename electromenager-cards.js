@@ -9,12 +9,15 @@
  *   custom:electromenager-chauffe-eau-card   chauffe-eau (cumulus) sur relais : état, eau chaude
  *                                      estimée, dernière et prochaine chauffe, nuits, coût Tempo
  *
+ *   custom:electromenager-seche-linge-card   sèche-linge sur prise connectée : état (chauffe, rotation,
+ *                                      terminé), courbe du cycle, dernier cycle, jours, coût Tempo
+ *
  * Toutes les intégrations d'aspirateur (entités vacuum) : Roborock, Dreame, Ecovacs, Xiaomi,
  * iRobot, Valetudo… Les entités de l'appareil sont trouvées automatiquement (voir le README).
  */
 
 (() => {
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.3.0-beta.1";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -1274,7 +1277,7 @@ const hmTo = (s, d) => { const [h, m] = String(s || "0:0").split(":").map(Number
 
 /** Séances de chauffe à partir de l'historique de puissance : au-dessus du seuil, coupures de moins de 30 min recousues
  *  (le thermostat coupe et relance la résistance). « on » : temps réellement passé au-dessus du seuil, en ms. */
-function whSessions(points, threshold, now) {
+function whSessions(points, threshold, now, gap = 30 * 60000, minLen = 5 * 60000) {
   const out = [];
   let cur = null;
   for (const p of points) {
@@ -1282,12 +1285,12 @@ function whSessions(points, threshold, now) {
     const on = Number(p.s) > threshold;
     if (on && !cur) {
       const last = out[out.length - 1];
-      if (last && p.t - last.end < 30 * 60000) { cur = out.pop(); } else cur = { start: p.t, on: 0 };
+      if (last && p.t - last.end < gap) { cur = out.pop(); } else cur = { start: p.t, on: 0 };
       cur.onFrom = p.t;
     } else if (!on && cur) { cur.on += p.t - cur.onFrom; cur.end = p.t; out.push(cur); cur = null; }
   }
   if (cur) { cur.on += now - cur.onFrom; cur.end = now; cur.live = true; out.push(cur); }
-  return out.filter((x) => x.end - x.start >= 5 * 60000 || x.live);
+  return out.filter((x) => x.end - x.start >= minLen || x.live);
 }
 /** Valeur d'un compteur à une date (dernier relevé valable avant). */
 const atTime = (points, t) => {
@@ -1308,9 +1311,10 @@ class ChauffeEauCard extends HTMLElement {
     return sw ? { switch: sw } : {};
   }
   getCardSize() { return 6; }
+  static get DEFAULTS() { return WH_DEFAULTS; }
 
   setConfig(config) {
-    this._config = { ...WH_DEFAULTS, ...(config || {}) };
+    this._config = { ...this.constructor.DEFAULTS, ...(config || {}) };
     this._hist = null; this._fetched = 0; this._sig = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     if (!this._clicks) this.shadowRoot.addEventListener("click", (this._clicks = (ev) => this._onClick(ev)));
@@ -1407,6 +1411,23 @@ class ChauffeEauCard extends HTMLElement {
     const swOn = sw.state === "on", swBad = WH_BAD.has(String(sw.state).toLowerCase());
     const tempoToday = whColor(st[E.tempo]?.state);
     const hist = this._hist || {}, P = hist[E.power] || [], EN = hist[E.energy] || [], TP = hist[E.tempo] || [];
+    const sessions = this._costed(E, P, EN, TP, tempoToday, now);
+    const last = [...sessions].reverse().find((s) => !s.live) || null;
+    const live = sessions.find((s) => s.live);
+    const lastEnd = live ? now.getTime() : last?.end ?? null;
+    const sinceH = lastEnd !== null ? (now.getTime() - lastEnd) / 3600000 : null;
+    const autonomy = Math.max(1, Number(c.autonomy) || 46);
+    const left = heating ? autonomy : sinceH !== null ? Math.max(0, autonomy - sinceH) : null;
+    const pct = left !== null ? Math.round((left / autonomy) * 100) : null;
+    const late = sinceH !== null && !heating && sinceH > Number(c.alert_after);
+    const next = this._next(now);
+    this._body(c, h, E, st, sw, now, pw, heating, forced, swOn, swBad, tempoToday, TP, sessions, last, live, sinceH, autonomy, left, pct, late, next);
+  }
+
+  /** Séances (au-dessus du seuil) avec leur énergie et leur coût : chaque relevé d'énergie compté au prix HC ou HP
+   *  de son heure et de la couleur Tempo de son jour. gap : coupure recousue ; minLen : durée minimale. */
+  _costed(E, P, EN, TP, tempoToday, now, gap, minLen) {
+    const c = this._config, st = this._hass.states;
     // heures creuses : de hc_start à hc_end (passe minuit)
     const hcFrom = hmTo(c.hc_start, new Date(0)), hcTo = hmTo(c.hc_end, new Date(0));
     const mins = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
@@ -1417,7 +1438,7 @@ class ChauffeEauCard extends HTMLElement {
       const d = new Date(t - 6 * 3600000);
       return whColor(stateAt(TP, new Date(d.getFullYear(), d.getMonth(), d.getDate(), 13).getTime())) || tempoToday;
     };
-    const sessions = whSessions(P, Number(c.threshold), now.getTime()).map((s) => {
+    return whSessions(P, Number(c.threshold), now.getTime(), gap, minLen).map((s) => {
       const a = atTime(EN, s.start), b = s.live ? Number(st[E.energy]?.state) : atTime(EN, s.end);
       const kwh = a !== null && Number.isFinite(b) && b >= a ? b - a : null;
       const color = colorAt(s.start);
@@ -1436,16 +1457,9 @@ class ChauffeEauCard extends HTMLElement {
       if (kwh !== null && priced < kwh * 0.9) { const pr = this._price(color); cost = pr ? kwh * pr : null; kwhHp = 0; }
       return { ...s, kwh, color, kwhHp, cost: kwh !== null ? cost : null };
     });
-    const last = [...sessions].reverse().find((s) => !s.live) || null;
-    const live = sessions.find((s) => s.live);
-    const lastEnd = live ? now.getTime() : last?.end ?? null;
-    const sinceH = lastEnd !== null ? (now.getTime() - lastEnd) / 3600000 : null;
-    const autonomy = Math.max(1, Number(c.autonomy) || 46);
-    const left = heating ? autonomy : sinceH !== null ? Math.max(0, autonomy - sinceH) : null;
-    const pct = left !== null ? Math.round((left / autonomy) * 100) : null;
-    const late = sinceH !== null && !heating && sinceH > Number(c.alert_after);
-    const next = this._next(now);
+  }
 
+  _body(c, h, E, st, sw, now, pw, heating, forced, swOn, swBad, tempoToday, TP, sessions, last, live, sinceH, autonomy, left, pct, late, next) {
     const sig = JSON.stringify([c, sw.state, st[E.power]?.state, st[E.energy]?.state, forced, tempoToday, this._fetched, Math.floor(now / 60000)]);
     if (sig === this._sig) return;
     this._sig = sig;
@@ -1591,6 +1605,252 @@ const WH_LABELS = {
 };
 const ChauffeEauCardEditor = makeEditor(WH_SCHEMA, WH_LABELS, WH_DEFAULTS);
 
+/* ------------------------------------------------------------- sèche-linge */
+
+const DR_DEFAULTS = {
+  title: "",
+  switch: "", power: "", energy: "", tempo: "", price: "",
+  threshold: 50,      // W : au-delà, le sèche-linge tourne (moteur ≈ 150 W)
+  heat: 800,          // W : au-delà, la résistance chauffe
+  done_for: 3,        // h pendant lesquelles « cycle terminé » reste affiché
+  hc_start: "22:00", hc_end: "06:00",
+  days: 7,
+  show_curve: true,
+  show_controls: true,
+  theme: "v2",
+};
+
+/** Sèche-linge sur prise connectée : reprend l'historique, le coût Tempo et le style de la carte Chauffe-eau. */
+class SecheLingeCard extends ChauffeEauCard {
+  static getConfigElement() { return document.createElement("electromenager-seche-linge-card-editor"); }
+  static getStubConfig(hass) {
+    const sw = Object.keys(hass?.states || {}).find((e) => e.startsWith("switch.") && /seche|sechoir|dryer/.test(e));
+    return sw ? { switch: sw } : {};
+  }
+  static get DEFAULTS() { return DR_DEFAULTS; }
+  getCardSize() { return 7; }
+
+  /** Entités : celles de la configuration, sinon trouvées à partir de la prise (même appareil ou même nom). */
+  _ents() {
+    const c = this._config, h = this._hass, st = h?.states || {}, reg = h?.entities || {};
+    const sw = c.switch || Object.keys(st).find((e) => e.startsWith("switch.") && /seche|sechoir|dryer/.test(e)) || "";
+    const dev = reg[sw]?.device_id, base = sw.split(".")[1] || "\u0000";
+    const mine = (e) => (dev && reg[e]?.device_id === dev) || e.split(".")[1]?.startsWith(base + "_");
+    const find = (re, cls) => Object.keys(st).find((e) => e.startsWith("sensor.") && mine(e) && (re.test(e) || st[e].attributes?.device_class === cls));
+    return {
+      sw,
+      power: c.power || find(/_(power|puissance)$/, "power") || "",
+      energy: c.energy || find(/_(energy|energie)$/, "energy") || "",
+      tempo: c.tempo || ["sensor.myelectricaldata_tempo_today", "sensor.rte_tempo_couleur_actuelle"].find((e) => st[e]) || "",
+    };
+  }
+
+  _render() {
+    if (!this._config || !this.shadowRoot) return;
+    const c = this._config, h = this._hass;
+    if (!h) { this.shadowRoot.innerHTML = `${STYLE}<ha-card class="th-v2"><div class="empty"><span>Chargement…</span></div></ha-card>`; return; }
+    const E = this._ents(), st = h.states;
+    const sw = st[E.sw];
+    if (!sw) {
+      this.shadowRoot.innerHTML = `${STYLE}<ha-card class="${themeClass(c.theme, h)}"><div class="empty"><b>Sèche-linge introuvable</b>
+        <span>Choisissez la prise du sèche-linge (switch) dans l'éditeur de la carte.</span></div></ha-card>`;
+      return;
+    }
+    const now = new Date();
+    const pw = Number(st[E.power]?.state), running = Number.isFinite(pw) && pw > Number(c.threshold);
+    const heatW = Number(c.heat) || 800, heating = running && pw > heatW;
+    const swOn = sw.state === "on", swBad = WH_BAD.has(String(sw.state).toLowerCase());
+    const tempoToday = whColor(st[E.tempo]?.state);
+    const hist = this._hist || {}, P = hist[E.power] || [], EN = hist[E.energy] || [], TP = hist[E.tempo] || [];
+    // pauses de fin de cycle (anti-froissage) : moins de 10 min, recousues ; un cycle dure au moins 3 min
+    const sessions = this._costed(E, P, EN, TP, tempoToday, now, 10 * 60000, 3 * 60000);
+    const live = running ? sessions.find((s) => s.live) : null;
+    const last = [...sessions].reverse().find((s) => !s.live) || null;
+    const doneH = last ? (now.getTime() - last.end) / 3600000 : null;
+    const done = !running && doneH !== null && doneH < (Number(c.done_for) || 3);
+
+    const sig = JSON.stringify([c, sw.state, st[E.power]?.state, st[E.energy]?.state, tempoToday, this._fetched, this._armed, Math.floor(now / 60000)]);
+    if (sig === this._sig) return;
+    this._sig = sig;
+
+    const dot = (col) => col ? `<i class="wh-dot" style="background:${WH_TEMPO[col][1]}" title="Tempo ${WH_TEMPO[col][0]}"></i>` : "";
+    const money = (v) => (v !== null && v !== undefined ? ` · ${fmt(v, 2)} €` : "");
+    const energy = (s) => (s?.kwh !== null && s?.kwh !== undefined ? ` · ${fmt(s.kwh, 2)} kWh` : "");
+
+    // état
+    const [sLbl, sIcon, sCls] = swBad ? ["Prise indisponible", "mdi:lan-disconnect", "warn"]
+      : running ? [heating ? "En marche · chauffe" : "En marche · rotation", "mdi:tumble-dryer", "print"]
+        : !swOn ? ["Prise coupée", "mdi:power-plug-off", "warn"]
+          : done ? [`Cycle terminé à ${hm(new Date(last.end))}`, "mdi:check-circle", "ok"]
+            : ["À l'arrêt", "mdi:tumble-dryer-off", "ok"];
+    const sSub = running ? `${fmt(pw)} W${live?.start ? ` · depuis ${hm(new Date(live.start))} (${dur((now - live.start) / 1000)})` : ""}${energy(live)}${money(live?.cost)}`
+      : done ? `${dur((last.end - last.start) / 1000)}${energy(last)}${money(last.cost)} · il y a ${dur(doneH * 3600)}`
+        : swOn && Number.isFinite(pw) ? `Veille ${fmt(pw, pw < 10 ? 1 : 0)} W` : "";
+
+    // courbe du cycle en cours, sinon du dernier cycle : chauffe (résistance) et rotation (moteur)
+    let curve = "";
+    const cyc = live || last;
+    if (c.show_curve !== false && cyc) {
+      const from = cyc.start - 60000, to = live ? now.getTime() : cyc.end + 60000;
+      const pts = [];
+      let prev = null;
+      for (const p of P) {
+        const v = Number(p.s);
+        if (!Number.isFinite(v)) continue;
+        if (p.t < from) { prev = v; continue; }
+        if (p.t > to) break;
+        if (!pts.length && prev !== null) pts.push({ t: from, v: prev });
+        pts.push({ t: p.t, v });
+      }
+      if (live && Number.isFinite(pw)) pts.push({ t: to, v: pw });
+      if (pts.length > 1) {
+        const top = Math.max(heatW * 1.2, ...pts.map((p) => p.v)) * 1.08;
+        const X = (t) => (((t - from) / (to - from)) * 100).toFixed(2), Y = (v) => (100 - (Math.max(0, v) / top) * 100).toFixed(2);
+        // escalier : chaque relevé tenu jusqu'au suivant
+        const line = pts.map((p, i) => (i ? `${X(p.t)},${Y(pts[i - 1].v)} ${X(p.t)},${Y(p.v)}` : `${X(p.t)},${Y(p.v)}`)).join(" ");
+        const peak = Math.max(...pts.map((p) => p.v));
+        let heatMs = 0;
+        for (let i = 0; i + 1 < pts.length; i++) if (pts[i].v > heatW) heatMs += pts[i + 1].t - pts[i].t;
+        curve = `<div class="pc-sec"><div class="pc-h"><ha-icon icon="mdi:chart-line"></ha-icon>${live ? "Cycle en cours" : "Dernier cycle"}
+          <span class="wh-tot">pic ${fmt(peak)} W${heatMs ? ` · chauffe ${dur(heatMs / 1000)}` : ""}</span></div>
+          <div class="dr-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Puissance du cycle">
+            <line class="dr-heat" x1="0" x2="100" y1="${Y(heatW)}" y2="${Y(heatW)}" vector-effect="non-scaling-stroke"/>
+            <polygon class="dr-area" points="${X(pts[0].t)},100 ${line} ${X(pts[pts.length - 1].t)},100"/>
+            <polyline class="dr-line" vector-effect="non-scaling-stroke" points="${line}"/></svg>
+            ${live ? `<i class="dr-dot" style="left:${X(to)}%;top:${Y(pw)}%"></i>` : ""}</div>
+          <div class="dr-x"><span>${hm(new Date(cyc.start))}</span><span>${live ? "maintenant" : hm(new Date(cyc.end))}</span></div></div>`;
+      }
+    }
+
+    // tuiles
+    const days = Math.max(3, Math.min(14, Number(c.days) || 7));
+    const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime();
+    const recent = sessions.filter((s) => s.start >= since);
+    const totK = recent.reduce((a, s) => a + (s.kwh || 0), 0), totC = recent.reduce((a, s) => a + (s.cost || 0), 0);
+    const totH = recent.reduce((a, s) => a + (s.kwhHp || 0), 0);
+    const tile = (icon, label, val, notes, ent, cls = "") => `<div class="pc-t ${cls}"${ent ? ` data-entity="${esc(ent)}"` : ""}>
+      <div class="pc-tt"><span><ha-icon icon="${icon}"></ha-icon>${esc(label)}</span><b>${val}</b></div>
+      ${notes.filter(Boolean).map((n) => `<div class="pc-tn">${n}</div>`).join("")}</div>`;
+    const tiles = [
+      tile("mdi:history", "Dernier cycle", last ? esc(when(new Date(last.start))) : "—",
+        [last ? `${dur((last.end - last.start) / 1000)}${energy(last)}${money(last.cost)} ${dot(last.color)}${last.kwhHp > 0.05 ? `<br>dont ${fmt(last.kwhHp, 2)} kWh en heures pleines` : ""}` : "Aucun sur la période"],
+        E.power, "wh-date"),
+      tile("mdi:calendar-week", `${days} derniers jours`, `${recent.length} cycle${recent.length > 1 ? "s" : ""}`,
+        [`${fmt(totK, 1)} kWh${totC ? ` · ${fmt(totC, 2)} €` : ""}`,
+          recent.length ? `≈ ${fmt(totK / recent.length, 2)} kWh${totC ? ` · ${fmt(totC / recent.length, 2)} €` : ""} par cycle` : "",
+          totH > 0.05 ? `dont ${fmt(totH, 1)} kWh en heures pleines` : ""], E.energy, "wh-date"),
+    ].join("");
+
+    // jours
+    const bars = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const from = d.getTime(), to = from + 86400000;
+      const ss = sessions.filter((s) => s.start >= from && s.start < to);
+      bars.push({ d, kwh: ss.reduce((a, s) => a + (s.kwh || 0), 0), cost: ss.reduce((a, s) => a + (s.cost || 0), 0),
+        hp: ss.reduce((a, s) => a + (s.kwhHp || 0), 0), n: ss.length, color: ss[0]?.color || null });
+    }
+    const max = Math.max(1, ...bars.map((x) => x.kwh));
+    const chart = `<div class="pc-sec"><div class="pc-h"><ha-icon icon="mdi:chart-bar"></ha-icon>Cycles par jour
+      <span class="wh-tot">${fmt(totK, 1)} kWh${totC ? ` · ${fmt(totC, 2)} €` : ""}</span></div>
+      <div class="wh-bars" style="grid-template-columns:repeat(${days},1fr)">${bars.map((x) => `<div class="wh-n" title="${esc(x.d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))} : ${x.n ? `${x.n} cycle${x.n > 1 ? "s" : ""} · ${fmt(x.kwh, 2)} kWh${x.cost ? ` · ${fmt(x.cost, 2)} €` : ""}${x.hp > 0.05 ? ` (dont ${fmt(x.hp, 2)} kWh en heures pleines)` : ""}` : "aucun cycle"}">
+        <div class="wh-b"><i style="height:${x.n ? Math.max(6, (x.kwh / max) * 100) : 0}%;${x.color ? `--tc:${WH_TEMPO[x.color][1]}` : ""}"></i></div>
+        <span>${esc(x.d.toLocaleDateString("fr-FR", { weekday: "narrow" }))}</span><b>${x.n ? fmt(x.kwh, 1) : "·"}</b></div>`).join("")}</div>
+      ${this._err ? `<div class="pc-tn">Historique illisible : ${esc(this._err)}</div>` : ""}</div>`;
+
+    // commande de la prise : couper pendant un cycle demande une confirmation
+    const armed = this._armed === "switch";
+    const ctl = c.show_controls === false ? "" : `<div class="pc-sec"><div class="pc-btns">
+      <button class="pc-btn ${armed ? "armed" : swOn ? "bad" : "go"}" data-act="switch"><ha-icon icon="${armed ? "mdi:alert" : swOn ? "mdi:power-plug-off" : "mdi:power-plug"}"></ha-icon>
+        <span>${armed ? "Cycle en cours : toucher encore pour couper" : swOn ? "Couper la prise" : "Allumer la prise"}</span></button>
+    </div></div>`;
+
+    const title = c.title || "Sèche-linge";
+    this.shadowRoot.innerHTML = `${STYLE}${WH_STYLE}${DR_STYLE}<ha-card class="${themeClass(c.theme, h)}">
+      <header><div class="brand"><ha-icon class="pc-icon${running ? " dr-spin" : ""}" icon="mdi:tumble-dryer" style="color:${heating ? "var(--pc-hot)" : running ? "var(--med-blue)" : "var(--med-muted)"}"></ha-icon>
+        <div><div class="title">${esc(title)}</div><div class="sub">${tempoToday ? `${dot(tempoToday)} Tempo ${WH_TEMPO[tempoToday][0]}` : "Sèche-linge"}</div></div></div></header>
+      <div class="pc-sec"><div class="pc-state ${sCls}" data-entity="${esc(E.power || E.sw)}"><ha-icon icon="${sIcon}"></ha-icon><div><b>${esc(sLbl)}</b><span>${sSub}</span></div></div></div>
+      ${curve}
+      ${E.power ? `<div class="pc-sec"><div class="pc-ts">${tiles}</div></div>${chart}` : `<div class="pc-sec pc-tn">Indiquez le capteur de puissance (power) pour l'historique des cycles.</div>`}
+      ${ctl}
+    </ha-card>`;
+  }
+
+  _onClick(ev) {
+    const h = this._hass, E = this._ents();
+    const b = ev.target.closest("[data-act]");
+    if (b?.dataset.act === "switch") {
+      const on = h.states[E.sw]?.state === "on";
+      const pw = Number(h.states[E.power]?.state), running = Number.isFinite(pw) && pw > Number(this._config.threshold);
+      if (on && running && this._armed !== "switch") {
+        this._armed = "switch";
+        clearTimeout(this._armTimer);
+        this._armTimer = setTimeout(() => { this._armed = null; this._sig = null; this._render(); }, 5000);
+        this._sig = null; this._render();
+        return;
+      }
+      this._armed = null;
+      h.callService("switch", on ? "turn_off" : "turn_on", { entity_id: E.sw });
+      return;
+    }
+    const el = ev.target.closest("[data-entity]");
+    if (el?.dataset.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el.dataset.entity }, bubbles: true, composed: true }));
+  }
+}
+
+const DR_STYLE = `<style>
+.dr-plot { position: relative; height: 90px; border-radius: 10px; background: var(--med-surface); border: 1px solid var(--med-line); }
+.dr-plot svg { display: block; width: 100%; height: 100%; }
+.dr-line { fill: none; stroke: var(--pc-hot); stroke-width: 1.8; stroke-linejoin: round; }
+.dr-area { fill: var(--pc-hot); opacity: .16; }
+.dr-heat { stroke: var(--med-muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .6; }
+.dr-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--pc-hot); transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px 2px var(--pc-hot); animation: dr-beat 1.2s ease-in-out infinite; pointer-events: none; }
+@keyframes dr-beat { 0%, 100% { transform: translate(-50%, -50%) scale(1); } 15% { transform: translate(-50%, -50%) scale(1.4); } 30% { transform: translate(-50%, -50%) scale(1); } }
+.dr-x { display: flex; justify-content: space-between; font-size: .7rem; color: var(--med-muted); margin: 3px 2px 0; }
+.pc-icon.dr-spin { animation: dr-spin 3s linear infinite; }
+@keyframes dr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dr-dot, .pc-icon.dr-spin { animation: none; } }
+</style>`;
+
+const DR_SCHEMA = [
+  { name: "title", selector: { text: {} } },
+  { name: "switch", required: true, selector: { entity: { domain: ["switch", "input_boolean"] } } },
+  { name: "power", selector: { entity: { domain: "sensor", device_class: "power" } } },
+  { name: "energy", selector: { entity: { domain: "sensor", device_class: "energy" } } },
+  { name: "tempo", selector: { entity: { domain: "sensor" } } },
+  { name: "price", selector: { text: {} } },
+  { type: "expandable", flatten: true, title: "Seuils et heures creuses", schema: [{ type: "grid", name: "", schema: [
+    { name: "threshold", selector: { number: { min: 5, max: 1000, step: 5, mode: "box", unit_of_measurement: "W" } } },
+    { name: "heat", selector: { number: { min: 200, max: 4000, step: 50, mode: "box", unit_of_measurement: "W" } } },
+    { name: "done_for", selector: { number: { min: 0, max: 24, step: 1, mode: "box", unit_of_measurement: "h" } } },
+    { name: "days", selector: { number: { min: 3, max: 14, step: 1, mode: "box" } } },
+    { name: "hc_start", selector: { text: {} } },
+    { name: "hc_end", selector: { text: {} } },
+  ] }] },
+  { name: "show_curve", selector: { boolean: {} } },
+  { name: "show_controls", selector: { boolean: {} } },
+  THEME_SELECT,
+];
+const DR_LABELS = {
+  title: "Titre (vide = Sèche-linge)",
+  switch: "Prise du sèche-linge",
+  power: "Puissance (vide = trouvée sur la prise)",
+  energy: "Énergie (vide = trouvée sur la prise)",
+  tempo: "Couleur Tempo du jour (vide = MyElectricalData ou RTE trouvé)",
+  price: "Prix du kWh fixe, ou capteur de prix (vide = prix Tempo HC ou HP de la couleur, selon l'heure)",
+  threshold: "Seuil de marche",
+  heat: "Seuil de chauffe (résistance)",
+  done_for: "« Cycle terminé » affiché pendant",
+  days: "Jours dans le graphique",
+  hc_start: "Début des heures creuses (HH:MM)",
+  hc_end: "Fin des heures creuses (HH:MM)",
+  show_curve: "Courbe du cycle (en cours ou dernier)",
+  show_controls: "Bouton de la prise (allumer, couper)",
+  theme: "Couleurs de la carte",
+};
+const SecheLingeCardEditor = makeEditor(DR_SCHEMA, DR_LABELS, DR_DEFAULTS);
+
 
 /* ---------------------------------------------------------- enregistrement */
 
@@ -1599,12 +1859,22 @@ if (typeof customElements !== "undefined") {
   if (!customElements.get("electromenager-robot-card-editor")) customElements.define("electromenager-robot-card-editor", RobotCardEditor);
   if (!customElements.get("electromenager-chauffe-eau-card")) customElements.define("electromenager-chauffe-eau-card", ChauffeEauCard);
   if (!customElements.get("electromenager-chauffe-eau-card-editor")) customElements.define("electromenager-chauffe-eau-card-editor", ChauffeEauCardEditor);
+  if (!customElements.get("electromenager-seche-linge-card")) customElements.define("electromenager-seche-linge-card", SecheLingeCard);
+  if (!customElements.get("electromenager-seche-linge-card-editor")) customElements.define("electromenager-seche-linge-card-editor", SecheLingeCardEditor);
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === "electromenager-chauffe-eau-card")) {
     window.customCards.push({
       type: "electromenager-chauffe-eau-card",
       name: "Chauffe-eau",
       description: "Cumulus sur relais : état, eau chaude estimée, dernière et prochaine chauffe, nuits de chauffe, coût au prix Tempo, marche forcée.",
+      preview: true,
+    });
+  }
+  if (!window.customCards.some((c) => c.type === "electromenager-seche-linge-card")) {
+    window.customCards.push({
+      type: "electromenager-seche-linge-card",
+      name: "Sèche-linge",
+      description: "Sèche-linge sur prise connectée : en marche (chauffe ou rotation), cycle terminé, courbe du cycle, dernier cycle, cycles par jour, coût au prix Tempo.",
       preview: true,
     });
   }

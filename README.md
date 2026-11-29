@@ -44,6 +44,7 @@ Cartes Lovelace pour suivre l'électroménager connecté dans Home Assistant. El
 | --- | --- |
 | `custom:electromenager-robot-card` | **Aspirateur robot** : état, batterie, commandes, puissance d'aspiration, carte du logement, nettoyage par pièce, consommables et statistiques |
 | `custom:electromenager-chauffe-eau-card` | **Chauffe-eau** (cumulus sur relais) : état, eau chaude estimée, dernière et prochaine chauffe, nuits de chauffe, coût au prix Tempo, marche forcée |
+| `custom:electromenager-seche-linge-card` | **Sèche-linge** (prise connectée) : en marche (chauffe ou rotation), cycle terminé, courbe du cycle, dernier cycle, cycles par jour, coût au prix Tempo |
 
 **Aucune dépendance** : pas de button-card ni de card-mod. Les robots sont **détectés automatiquement**, un par onglet, et chaque élément sans capteur est simplement masqué.
 
@@ -219,6 +220,45 @@ La puissance et l'énergie sont trouvées sur le même appareil que le relais. L
 | `theme` | `v2`, `auto` ou `ha` | `v2` |
 
 La carte n'allume ni ne coupe rien d'elle-même : la programmation reste dans votre automatisation. `cycle` et `cycle_offset` servent seulement à afficher la prochaine chauffe ; réglez-les comme elle.
+
+## Carte Sèche-linge — `custom:electromenager-seche-linge-card`
+
+Pour un sèche-linge branché sur une prise connectée qui mesure la puissance et l'énergie (Shelly, Tasmota, Tuya, Zigbee…).
+
+```yaml
+type: custom:electromenager-seche-linge-card
+switch: switch.prise_seche_linge
+```
+
+### Ce qu'elle affiche
+
+- **État** : en marche (**chauffe** quand la résistance tourne, sinon **rotation**), avec la puissance, l'heure de début, la durée, l'énergie et le coût du cycle ; **cycle terminé** à telle heure pendant 3 h ; à l'arrêt (puissance de veille) ; prise coupée ou indisponible.
+- **Courbe du cycle** en cours (point qui bat au bout) ou du dernier cycle : paliers de chauffe et rotation, pic de puissance et temps de chauffe.
+- **Dernier cycle** : date, durée, énergie et coût, couleur Tempo, part en heures pleines.
+- **7 derniers jours** : nombre de cycles, énergie, coût, moyenne par cycle.
+- **Cycles par jour** : énergie par jour, barres à la couleur Tempo.
+- **Bouton** pour allumer ou couper la prise ; pendant un cycle, couper demande de toucher une deuxième fois.
+
+Les cycles sont lus dans l'**historique de la puissance** : au-dessus de 50 W, le sèche-linge tourne. Les pauses de moins de 10 minutes (anti-froissage en fin de cycle) ne coupent pas un cycle en deux. Le **coût** est calculé comme pour le chauffe-eau : chaque kWh au prix HC ou HP de son heure et de la couleur Tempo du jour, ou au prix fixe de l'option `price`.
+
+La puissance et l'énergie sont trouvées sur le même appareil que la prise (ou par le nom : `_power` / `_puissance`, `_energy` / `_energie`).
+
+### Options
+
+| Option | Rôle | Par défaut |
+| --- | --- | --- |
+| `switch` | Prise du sèche-linge (`switch` ou `input_boolean`) | trouvée par son nom (sèche, séchoir, dryer) |
+| `power`, `energy` | Capteurs de puissance (W) et d'énergie (kWh) | trouvés sur la prise |
+| `tempo` | Couleur Tempo du jour | MyElectricalData ou RTE |
+| `price` | Prix du kWh fixe (`0.1952`) ou capteur de prix | prix Tempo HC ou HP de la couleur, selon l'heure |
+| `threshold` | Puissance au-dessus de laquelle il tourne (W) | `50` |
+| `heat` | Puissance au-dessus de laquelle la résistance chauffe (W) | `800` |
+| `done_for` | Heures pendant lesquelles « cycle terminé » reste affiché | `3` |
+| `hc_start`, `hc_end` | Heures creuses, pour le prix HC ou HP de chaque kWh | `22:00`, `06:00` |
+| `days` | Jours dans le graphique (3 à 14) | `7` |
+| `show_curve` | Courbe du cycle | `true` |
+| `show_controls` | Bouton de la prise | `true` |
+| `theme` | `v2`, `auto` ou `ha` | `v2` |
 
 ## Support
 
