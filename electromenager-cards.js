@@ -20,7 +20,7 @@
  */
 
 (() => {
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.3.1";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -1963,6 +1963,6 @@ if (typeof customElements !== "undefined") {
       preview: true,
     });
   }
-  console.info(`%c ELECTROMENAGER %c ${CARD_VERSION} `, "background:#1a2434;color:#96d21f;font-weight:700", "background:#1d93e3;color:#fff");
+  console.info(`%c ELECTROMENAGER %c ${CARD_VERSION} © Marlboro62 `, "background:#1a2434;color:#96d21f;font-weight:700", "background:#1d93e3;color:#fff");
 }
 })();
