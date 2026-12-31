@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cartes Électroménager · démo</title>
-<meta name="description" content="Démonstration de la carte Lovelace Aspirateur robot avec des robots fictifs.">
+<meta name="description" content="Démonstration des cartes Lovelace Aspirateur robot, Chauffe-eau, Sèche-linge et Machine à laver avec des appareils fictifs.">
 <style>
   :root {
     --bg: #0f1724; --panel: #172133; --line: #2a3850; --text: #e7edf5; --muted: #8fa0b8;
@@ -83,7 +83,7 @@
     <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11" fill="none" stroke="var(--accent)" stroke-width="2.4"/><circle class="bolt" cx="16" cy="16" r="4"/></svg>
     <div>
       <h1>Cartes Électroménager <span class="badge" id="ver">démo</span></h1>
-      <p class="lead">Aspirateur robot · robots fictifs, sans Home Assistant</p>
+      <p class="lead">Aspirateur robot, chauffe-eau, sèche-linge et machine à laver · appareils fictifs, sans Home Assistant</p>
     </div>
     <nav class="links">
       <a href="https://github.com/Marlboro62/electromenager">Dépôt GitHub</a>
@@ -93,6 +93,15 @@
 
   <div class="grid">
     <aside class="panel" aria-label="Réglages de la démo">
+      <h2>Carte</h2>
+      <div class="ctl"><div class="seg" data-key="card">
+        <button data-v="robot">Aspirateur robot</button><button data-v="eau">Chauffe-eau</button><button data-v="seche">Sèche-linge</button><button data-v="lave">Machine à laver</button></div></div>
+      <div data-for="eau seche lave">
+      <h2>Appareil</h2>
+      <div class="ctl"><div class="ctl-l">Situation</div><div class="seg" data-key="run">
+        <button data-v="idle"><i class="sw green"></i>À l'arrêt</button><button data-v="on"><i class="sw blue"></i>En marche</button><button data-v="done" data-for="seche lave"><i class="sw green"></i>Cycle terminé</button></div></div>
+      </div>
+      <div data-for="robot">
       <h2>Aspirateur</h2>
       <div class="ctl"><div class="ctl-l">Situation</div><div class="seg" data-key="sit">
         <button data-v="docked"><i class="sw green"></i>Sur sa base</button><button data-v="cleaning"><i class="sw blue"></i>Nettoyage</button><button data-v="error"><i class="sw red"></i>Coincé</button><button data-v="worn"><i class="sw orange"></i>Consommables usés</button></div></div>
@@ -100,6 +109,7 @@
         <button data-v="one">Un robot</button><button data-v="two">Deux robots (onglets)</button></div></div>
       <div class="ctl"><div class="ctl-l">Rotation de la carte (<code>rotate</code>)</div><div class="seg" data-key="rot">
         <button data-v="0">0°</button><button data-v="90">90°</button><button data-v="180">180°</button><button data-v="270">270°</button></div></div>
+      </div>
       <h2>Affichage</h2>
       <div class="ctl"><div class="ctl-l">Page</div><div class="seg" data-key="page">
         <button data-v="dark"><i class="sw blue"></i>Sombre</button><button data-v="light"><i class="sw white"></i>Clair</button></div></div>
@@ -111,7 +121,7 @@
 
     <main class="stage">
       <div class="frame" id="frame"></div>
-      <p class="hint">Les boutons réagissent comme dans Home Assistant : choisissez des pièces puis « Nettoyer », changez la puissance d'aspiration, remettez un consommable à zéro (deux clics). Rien n'est envoyé : la démo l'indique seulement.</p>
+      <p class="hint">Les boutons réagissent comme dans Home Assistant. Avec le robot : choisissez des pièces puis « Nettoyer », changez la puissance d'aspiration, remettez un consommable à zéro (deux clics). Rien n'est envoyé : la démo l'indique seulement.</p>
       <section class="panel">
         <div class="yaml-h"><h2>Configuration</h2><button class="copy" id="copy">Copier</button></div>
         <pre id="yaml"></pre>
@@ -119,8 +129,7 @@
     </main>
   </div>
 
-  <p class="note">Robots, pièces et carte du logement sont inventés. Dans Home Assistant, la carte trouve seule vos aspirateurs et les entités
-    de leur appareil : voir le <a href="https://github.com/Marlboro62/electromenager#readme">README</a>.</p>
+  <p class="note">Appareils, cycles, prix, pièces et carte du logement sont inventés. Dans Home Assistant, les cartes trouvent seules vos appareils et leurs entités : voir le <a href="https://github.com/Marlboro62/electromenager#readme">README</a>.</p>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -149,7 +158,7 @@
   }
 
 
-  const defaults = { sit: "docked", robots: "one", page: "dark", theme: "v2", width: "mobile", rot: "0" };
+  const defaults = { card: "robot", run: "idle", sit: "docked", robots: "one", page: "dark", theme: "v2", width: "mobile", rot: "0" };
   let state = { ...defaults };
   try { state = { ...defaults, ...JSON.parse(localStorage.getItem("electromenager-demo") || "{}") }; } catch (e) { /* ignoré */ }
   const MAP = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22400%22%20height%3D%22260%22%20viewBox%3D%220%200%20400%20260%22%3E%3Crect%20width%3D%22400%22%20height%3D%22260%22%20fill%3D%22%2310161f%22/%3E%0A%3Cg%20stroke%3D%22%232a3850%22%20stroke-width%3D%223%22%3E%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22170%22%20height%3D%22120%22%20fill%3D%22%233f7ff0%22%20fill-opacity%3D%22.35%22/%3E%3Crect%20x%3D%22190%22%20y%3D%2220%22%20width%3D%22190%22%20height%3D%22120%22%20fill%3D%22%235fcf8a%22%20fill-opacity%3D%22.35%22/%3E%0A%3Crect%20x%3D%2220%22%20y%3D%22140%22%20width%3D%22110%22%20height%3D%22100%22%20fill%3D%22%23f0a33a%22%20fill-opacity%3D%22.35%22/%3E%3Crect%20x%3D%22130%22%20y%3D%22140%22%20width%3D%22120%22%20height%3D%22100%22%20fill%3D%22%23e5007e%22%20fill-opacity%3D%22.3%22/%3E%3Crect%20x%3D%22250%22%20y%3D%22140%22%20width%3D%22130%22%20height%3D%22100%22%20fill%3D%22%2396d21f%22%20fill-opacity%3D%22.3%22/%3E%3C/g%3E%0A%3Cg%20fill%3D%22%23e7edf5%22%20font-family%3D%22Arial%22%20font-size%3D%2213%22%20text-anchor%3D%22middle%22%3E%3Ctext%20x%3D%22105%22%20y%3D%2284%22%3ESalon%3C/text%3E%3Ctext%20x%3D%22285%22%20y%3D%2284%22%3ECuisine%3C/text%3E%3Ctext%20x%3D%2275%22%20y%3D%22194%22%3EEntr%C3%A9e%3C/text%3E%3Ctext%20x%3D%22190%22%20y%3D%22194%22%3EChambre%3C/text%3E%3Ctext%20x%3D%22315%22%20y%3D%22194%22%3EBureau%3C/text%3E%3C/g%3E%0A%3Cpath%20d%3D%22M60%20110%20L160%20110%20L160%2060%20L240%2060%20L240%20110%20L330%20110%22%20fill%3D%22none%22%20stroke%3D%22%23e7edf5%22%20stroke-opacity%3D%22.6%22%20stroke-width%3D%222%22%20stroke-dasharray%3D%224%203%22/%3E%0A%3Ccircle%20cx%3D%22330%22%20cy%3D%22110%22%20r%3D%228%22%20fill%3D%22%231d93e3%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222%22/%3E%3Crect%20x%3D%2240%22%20y%3D%22226%22%20width%3D%2222%22%20height%3D%2210%22%20rx%3D%223%22%20fill%3D%22%2396d21f%22/%3E%3C/svg%3E";
@@ -210,6 +219,61 @@
     return { st, ent, devices };
   }
 
+  // --- appareils sur prise connectée : cycles inventés, puissance (W) et énergie (kWh) relevées toutes les 5 minutes
+  const MIN = 60000, DAY = 86400000;
+  const at = (daysAgo, h, m = 0) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysAgo, h, m).getTime(); };
+  const tempoOf = (t) => { const d = new Date(t); return ["BLUE", "BLUE", "WHITE", "BLUE", "BLUE", "RED", "BLUE"][(d.getDate() + d.getMonth()) % 7]; };
+  const wave = (i, base, span) => Math.round(base + span * Math.sin(i * 1.9));
+  const APPS = {
+    eau: { tag: "electromenager-chauffe-eau-card", sw: "switch.chauffe_eau", name: "Chauffe-eau", veille: 0,
+      w: (i) => wave(i, 2380, 12), len: (k) => 175 + ((k * 37) % 60), past: [[1, 22], [3, 22], [5, 22], [7, 22]], live: 85 },
+    seche: { tag: "electromenager-seche-linge-card", sw: "switch.prise_seche_linge", name: "Prise sèche-linge", veille: 1.1,
+      w: (i, n) => (i >= n - 3 ? 190 : i % 6 < 4 ? wave(i, 2150, 60) : wave(i, 240, 15)), len: (k) => 80 + ((k * 23) % 35), past: [[1, 22, 10], [2, 14], [4, 22, 30], [6, 11]], live: 50 },
+    lave: { tag: "electromenager-lave-linge-card", sw: "switch.prise_lave_linge", name: "Prise lave-linge", veille: 0.9,
+      w: (i, n) => (i < 2 ? 28 : i < 6 ? wave(i, 2020, 30) : i >= n - 3 ? wave(i, 430, 60) : wave(i, 120, 70)), len: (k) => 95 + ((k * 29) % 30), past: [[1, 20, 15], [2, 12], [4, 20, 40], [5, 9], [6, 9]], live: 40 },
+  };
+  function plug(key) {
+    const A = APPS[key], now = Date.now(), run = key === "eau" && state.run === "done" ? "idle" : state.run;
+    const cycles = A.past.map(([d, h, m], k) => ({ s: at(d, h, m), n: Math.round(A.len(k) / 5) })).filter((c) => c.s + c.n * 5 * MIN < now - 4 * H * 1000);
+    if (run === "on") cycles.push({ s: now - A.live * MIN, n: 24, live: true });
+    if (run === "done") cycles.push({ s: now - 130 * MIN, n: 19 });
+    cycles.sort((a, b) => a.s - b.s);
+    const P = [{ t: now - 8 * DAY, v: A.veille }], E = [{ t: now - 8 * DAY, v: 412.6 }];
+    let kwh = 412.6, last = A.veille;
+    for (const c of cycles) for (let i = 0; i <= c.n; i++) {
+      const t = c.s + i * 5 * MIN;
+      if (t > now) break;
+      if (i) { kwh += last / 12000; E.push({ t, v: Number(kwh.toFixed(3)) }); }
+      last = i === c.n ? A.veille : A.w(i, c.n);
+      P.push({ t, v: last });
+    }
+    const T = [];
+    for (let i = 8; i >= 0; i--) T.push({ t: at(i, 0, 1), v: tempoOf(at(i, 12)) });
+    return { A, on: run === "on", P, E, T, watts: last, kwh };
+  }
+  function hassPlug(key) {
+    const { A, on, P, E, T, watts, kwh } = plug(key), st = {}, ent = {};
+    const add = (id, s, a = {}) => { st[id] = { entity_id: id, state: String(s), attributes: a, last_changed: "demo" }; ent[id] = { entity_id: id, device_id: "prise", platform: "demo" }; };
+    const pw = "sensor.demo_power", en = "sensor.demo_energy", te = "sensor.myelectricaldata_tempo_today";
+    add(A.sw, key === "eau" && !on ? "off" : "on", { friendly_name: A.name });
+    add(pw, watts, { device_class: "power", unit_of_measurement: "W" });
+    add(en, kwh.toFixed(3), { device_class: "energy", unit_of_measurement: "kWh" });
+    st[te] = { entity_id: te, state: tempoOf(Date.now()), attributes: {} };
+    if (key === "eau") st["input_boolean.marche_forcee_chauffe_eau"] = { entity_id: "input_boolean.marche_forcee_chauffe_eau", state: on ? "on" : "off", attributes: {} };
+    const prix = { blue: [0.1325, 0.1612], white: [0.1499, 0.1871], red: [0.1575, 0.706] };
+    for (const [c, [hc, hp]] of Object.entries(prix)) { st[`sensor.myelectricaldata_tempo_price_${c}_hc`] = { state: String(hc), attributes: {} }; st[`sensor.myelectricaldata_tempo_price_${c}_hp`] = { state: String(hp), attributes: {} }; }
+    const hist = { [pw]: P, [en]: E, [te]: T };
+    return {
+      states: st, entities: ent, devices: {}, themes: { darkMode: state.page === "dark" }, language: "fr",
+      callApi: async () => Object.entries(hist).map(([id, l]) => l.map((p) => ({ entity_id: id, state: String(p.v), last_changed: new Date(p.t).toISOString() }))),
+      callService: async (domain, service, data) => {
+        say(`Démo : ${domain}.${service} ${JSON.stringify(data)} (rien n'est envoyé ici).`);
+        state.run = on ? "idle" : "on";
+        setTimeout(render, 50);
+      },
+    };
+  }
+
   const frame = document.getElementById("frame"), toast = document.getElementById("toast");
   let toastTimer;
   const say = (t) => { toast.textContent = t; toast.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("on"), 3200); };
@@ -231,10 +295,26 @@
     };
   }
 
+  function renderPlug() {
+    const A = APPS[state.card];
+    // chauffe une nuit sur deux : même rythme que les nuits inventées ci-dessus
+    const d = new Date(Date.now() - DAY), ord = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY) + 719163;
+    const cfg = { type: `custom:${A.tag}`, switch: A.sw, ...(state.card === "eau" ? { forced: "input_boolean.marche_forcee_chauffe_eau", cycle: 2, cycle_offset: ord % 2 } : {}), ...(state.theme !== "v2" ? { theme: state.theme } : {}) };
+    document.getElementById("yaml").textContent = Object.entries(cfg).map(([k, v]) => `${k}: ${v}`).join("\n");
+    if (!customElements.get(A.tag)) return;
+    const el = document.createElement(A.tag);
+    el.setConfig(cfg);
+    frame.replaceChildren(el);
+    el.hass = hassPlug(state.card);
+  }
+
   function render() {
     document.documentElement.dataset.theme = state.page;
     frame.dataset.width = state.width;
     document.querySelectorAll(".seg").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state[seg.dataset.key]))));
+    document.querySelectorAll("[data-for]").forEach((n) => { n.hidden = !n.dataset.for.split(" ").includes(state.card); });
+    if (state.card !== "robot") return renderPlug();
+    if (frame.firstChild && frame.firstChild.localName !== "electromenager-robot-card") frame.textContent = "";
     document.getElementById("yaml").textContent = `type: custom:electromenager-robot-card${state.theme !== "v2" ? `\ntheme: ${state.theme}` : ""}${state.rot !== "0" ? `\nrotate: ${state.rot}` : ""}`;
     if (!customElements.get("electromenager-robot-card")) return;
     if (!frame.firstChild) frame.appendChild(document.createElement("electromenager-robot-card"));
