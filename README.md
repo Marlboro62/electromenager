@@ -231,6 +231,12 @@ type: custom:electromenager-seche-linge-card
 switch: switch.prise_seche_linge
 ```
 
+| Sèche-linge en marche |
+| --- |
+| <img src="https://raw.githubusercontent.com/Marlboro62/electromenager/main/images/seche-linge.png" alt="Sèche-linge en marche" width="300"> |
+
+*Aperçus réalisés avec la démo et des valeurs fictives.*
+
 ### Ce qu'elle affiche
 
 - **État** : en marche (**chauffe** quand la résistance tourne, sinon **rotation**), avec la puissance, l'heure de début, la durée, l'énergie et le coût du cycle ; **cycle terminé** à telle heure pendant 3 h ; à l'arrêt (puissance de veille) ; prise coupée ou indisponible.
@@ -270,6 +276,12 @@ La même carte que le sèche-linge, pour une machine à laver branchée sur une 
 type: custom:electromenager-lave-linge-card
 switch: switch.prise_machine_a_laver
 ```
+
+| Machine à laver, cycle terminé |
+| --- |
+| <img src="https://raw.githubusercontent.com/Marlboro62/electromenager/main/images/lave-linge.png" alt="Machine à laver, cycle terminé" width="300"> |
+
+*Aperçus réalisés avec la démo et des valeurs fictives.*
 
 Mêmes options que la carte Sèche-linge, avec d'autres valeurs par défaut : `threshold` **5 W** (une machine en veille consomme environ 1 W, et seulement 15 à 30 W pendant les phases de trempage ou de vidange) et `heat` **1 000 W**. La prise est trouvée par son nom (lave-linge, machine à laver, washer).
 
