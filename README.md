@@ -29,7 +29,6 @@
 # Cartes Électroménager
 
 [![Release](https://img.shields.io/github/v/release/Marlboro62/electromenager)](https://github.com/Marlboro62/electromenager/releases)
-[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![Marketplace Default](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![Licence](https://img.shields.io/github/license/Marlboro62/electromenager)](LICENSE)
 [![Home Assistant 2024.1+](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-41BDF5.svg)](https://www.home-assistant.io/)
@@ -67,12 +66,10 @@ Cartes Lovelace pour suivre l'électroménager connecté dans Home Assistant. El
 
 ## Installation
 
-### Avec HACS (recommandé)
+### Avec le Marketplace (recommandé)
 
-1. Dans HACS, cherchez **Cartes Électroménager** et installez-les.
+1. Dans le **Marketplace** de Home Assistant (appelé HACS avant la version 2026.11), cherchez **Cartes Électroménager** et installez-les.
 2. Rechargez la page (Ctrl+F5).
-
-Si la carte n'apparaît pas encore dans la recherche de HACS, ajoutez le dépôt à la main : menu **⋮** → **Dépôts personnalisés**, adresse `https://github.com/Marlboro62/electromenager`, type **Tableau de bord** (Dashboard), puis cherchez **Cartes Électroménager**.
 
 ### Manuellement
 
@@ -123,7 +120,7 @@ La carte fonctionne avec toutes les intégrations d'aspirateur : elle lit l'enti
 | Intégration | Pièces | État |
 | --- | --- | --- |
 | **Roborock** (intégrée à Home Assistant) | lues automatiquement (service `roborock.get_maps`) ; carte sans calibration : zoom seulement | prévue, non testée |
-| **Dreame Vacuum** (HACS) | lues automatiquement (attribut `rooms`), carte interactive | testée (affichage) ; carte interactive à confirmer |
+| **Dreame Vacuum** (Marketplace) | lues automatiquement (attribut `rooms`), carte interactive | testée (affichage) ; carte interactive à confirmer |
 | **Xiaomi Miio** | à indiquer avec `rooms` | prévue, non testée |
 | **Ecovacs** | à indiquer avec `rooms` | prévue, non testée |
 | Autres (iRobot, Valetudo…) | à indiquer avec `rooms` et `service` | commandes et capteurs |
@@ -299,14 +296,14 @@ AGPL-3.0 ([LICENSE](LICENSE)). Les versions publiées avant le 12/12/2026 resten
 
 ## Nom du projet et forks
 
-Ce dépôt est la seule source officielle de **Cartes Électroménager** (releases, HACS, support),
+Ce dépôt est la seule source officielle de **Cartes Électroménager** (releases, Marketplace, support),
 maintenu par [Marlboro62](https://github.com/Marlboro62).
 
 La licence AGPL-3.0 autorise à copier, modifier et redistribuer le code, à condition de rester sous AGPL-3.0, de publier le code source de la version modifiée (y compris pour un service accessible par le réseau) et de conserver les mentions de copyright. Si vous publiez une version modifiée :
 
 - gardez les mentions de copyright du fichier [`LICENSE`](https://github.com/Marlboro62/electromenager/blob/main/LICENSE) (© Marlboro62) ;
 - **donnez-lui un autre nom** et d'autres types de carte (`custom:electromenager-…-card` sont ceux de ce dépôt) :
-  Home Assistant ne peut pas charger deux cartes du même type, et personne ne doit confondre les deux versions dans HACS ;
+  Home Assistant ne peut pas charger deux cartes du même type, et personne ne doit confondre les deux versions dans le Marketplace ;
 - ne la présentez pas comme la version officielle et n'orientez pas vers ce dépôt les demandes
   de support qui concernent votre version.
 
